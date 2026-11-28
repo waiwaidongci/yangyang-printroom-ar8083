@@ -25,11 +25,24 @@ API 默认监听 `127.0.0.1:19345`。接口文档在 `/api/docs`，机器可读�
 3. `POST /api/runs` 提交 `dataset_id`、`label` 和可选的 `settings`。响应包含运行 ID 及最终状态。`GET /api/runs/{id}` 返回业务指标、表格或失败原因。
 4. 负责人调用 `POST /api/runs/{id}/review`，提交 `decision`（`approved` 或 `rejected`）和 `note`。批准后可通过 `GET /api/runs/{id}/export/{table_key}` 下载业务表。表名和字段从运行结果取得。
 
+## 巡检试用
+
+`/api/trials` 提供独立的开门巡检试用，规则见 [BUSINESS.md](BUSINESS.md#巡检试用与放行)。
+
+1. `POST /api/trials` 提交 `dataset_id`、`label`、`sessions`（`start`／`end` 日期列表）与可选 `settings`（仅 `lag_order`、`forecast_days`、`wet_threshold`）。重叠场次自动合并。
+2. `GET /api/trials/{id}` 返回场次评分、逐日明细、晨检清单与接通记录，以及各场等权平均 MAE 与 `eligible`。
+3. `POST /api/trials/{id}/late-records` 追加晚到巡检记录；缺口被逐日填满时自动接通两场并重算。
+4. `POST /api/trials/{id}/claims` 以 `date` 领用某日交班值；超标重算后未领的改用前一日实测，已领的保留原值。
+5. 负责人 `POST /api/trials/{id}/review` 放行；平均误差超过 2 个百分点时返回 409。放行后 `GET /api/trials/{id}/export/{table_key}` 导出 CSV。
+
+领用与重算并发提交时以版本号检测冲突，后办者按先办成的状态重试。
+
 ## 代码与配置
 
-- `backend/src/domain` 实现数据规范、模拟样本和业务算法。
+- `backend/src/domain` 实现数据规范、模拟样本和业务算法（`sessions.py` 与 `trial.py` 为巡检划场与试用报表）。
 - `backend/src/services` 与 `backend/src/models` 实现台账、计算、用户权限和复核记录。
 - `backend/src/routes`、`schemas` 和 `controllers` 提供 FastAPI 接口与输入输出约束。
 - `backend/migrations` 和 `backend/scripts` 提供 SQLite 初始化和可重复执行的演示数据装载。
+- `backend/tests` 提供巡检划场、接通与放行的领域用例，运行 `cd backend && PYTHONPATH=. python3 -m pytest tests/`。
 
 可在 `.env` 中配置 `BACKEND_PORT`、`SEED_DEMO` 和 `JWT_SECRET`。演示账号、默认签名密钥及模拟台账用于本地验证。启用演示数据也可执行 `docker compose exec -T backend python -m scripts.seed_demo`。
